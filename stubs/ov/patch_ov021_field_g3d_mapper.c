@@ -1,5 +1,5 @@
 /*
- * patches: src/game/ov021/field_g3d_mapper.c FIELD_G3D_MAPPER_LayoutLinear FIELD_G3D_MAPPER_LayoutWindowClipped
+ * patches: src/game/ov021/field_g3d_mapper.c FIELD_G3D_MAPPER_LayoutLinear FIELD_G3D_MAPPER_LayoutWindowClipped FIELD_G3D_MAPPER_QueryNearestHit
  * keeps declarations
  *
  * FIELD_G3D_MAPPER_LayoutLinear lays out a small map that the mapper loads
@@ -27,6 +27,10 @@
  *   FIELD_G3D_MAPPER_GetWindowStartOdd  0x0218D970  thumb  ov021
  *   FIELD_G3D_MAPPER_SetCellGridIndex  0x0218DD80  thumb  ov021
  *   FIELD_G3D_MAPPER_SetCellPos  0x0218DD9C  thumb  ov021
+ *   FIELD_G3D_MAPPER_ClearHit  0x0218D9B8  thumb  ov021
+ *   FIELD_G3D_MAPPER_QueryHits  0x0218D9E8  thumb  ov021
+ *   MAP_ATTR_IsPresent  0x021AB100  thumb  ov021
+ *   FIELDMAP_GetZoneId  0x02188C9C  thumb  ov021
  */
 
 typedef int s32;
@@ -165,4 +169,67 @@ void FIELD_G3D_MAPPER_LayoutWindowClipped(FieldG3dMapper *mapper, const VecFx32 
         } while (++winCol < mapper->cols);
     }
     eidos_map_edges_window(cells, mapper->cols, mapper->rows, firstCol, firstRow, gridWidth, gridDepth, cellSize);
+}
+
+typedef struct FieldG3dMapHit {
+    unsigned short kind;
+    unsigned short index;
+    unsigned short flags;
+    int attr;
+    int height;
+} FieldG3dMapHit;
+
+typedef struct FieldG3dMapperHitList {
+    FieldG3dMapHit hits[16];
+    unsigned short count;
+} FieldG3dMapperHitList;
+
+extern void FIELD_G3D_MAPPER_ClearHit(FieldG3dMapHit *hit);
+extern int  FIELD_G3D_MAPPER_QueryHits(FieldG3dMapper *mapper, const VecFx32 *pos, FieldG3dMapperHitList *list);
+extern int  MAP_ATTR_IsPresent(int attr);
+extern u32  FIELDMAP_GetZoneId(void *fieldMap);
+extern void *eidos_map_edges_field(unsigned *steps);
+extern int  world_collision_query_pos(unsigned short zone_id, int pos_x_fx, int pos_z_fx,
+                                      int *out_height_fx, u32 *out_attr);
+
+int FIELD_G3D_MAPPER_QueryNearestHit(FieldG3dMapper *mapper, const VecFx32 *pos, FieldG3dMapHit *outHit)
+{
+    FieldG3dMapperHitList hitList;
+    int i;
+    int best;
+    int minDistance;
+    void *fm;
+
+    FIELD_G3D_MAPPER_ClearHit(outHit);
+    fm = eidos_map_edges_field(0);
+    if (fm != 0 && pos != 0) {
+        int seam_h = pos->y;
+        u32 seam_attr = 0;
+        if (world_collision_query_pos((unsigned short)FIELDMAP_GetZoneId(fm), pos->x, pos->z, &seam_h, &seam_attr)) {
+            outHit->height = seam_h;
+            outHit->attr = (int)seam_attr;
+            return 1;
+        }
+    }
+    if (FIELD_G3D_MAPPER_QueryHits(mapper, pos, &hitList) == 0)
+        return 0;
+    if (hitList.count == 1) {
+        *outHit = hitList.hits[0];
+        return 1;
+    }
+    best = 0;
+    minDistance = 0x00FFF000;
+    for (i = 0; i < hitList.count; i++) {
+        if (MAP_ATTR_IsPresent(hitList.hits[i].attr)) {
+            int distance = hitList.hits[i].height - pos->y;
+            if (distance < 0)
+                distance = FX_Mul(distance, -4096);
+            if (distance < minDistance) {
+                best = i;
+                minDistance = distance;
+            }
+        }
+    }
+    *outHit = hitList.hits[best];
+    return 1;
 }

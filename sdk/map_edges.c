@@ -45,6 +45,7 @@
 #include "plat_thread.h"
 #include "port.h"
 #include "vfs.h"
+#include "world_graph.h"
 
 extern int eidos_ui_enabled(void) __attribute__((weak));
 
@@ -239,6 +240,10 @@ void eidos_map_edges_shift(void *fieldMap)
         void *me = sys != NULL ? ov010_FLDMMDL_SysSearchPlayer(sys) : NULL;
         unsigned zone = ov021_FIELDMAP_GetZoneId(fieldMap);
 
+        if (world_graph_zone_is_seamless((uint16_t)zone)) {
+            g3d_mtx_set_view_shift(0);
+            return;
+        }
         if (me != NULL) {
             EdgeVec p;
             int kx = 4096, ky = 4096;

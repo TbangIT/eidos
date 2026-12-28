@@ -682,6 +682,9 @@ set(BW_SDK_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/field_sun.c  # the sun and the moon over the field, for the shadows they cast
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/zone_people.c  # the people of the zone next door, for wide screens (docs/zone-people.md)
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/map_edges.c  # the map past the DS screen's edge, for wide screens (#70)
+    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/world_graph.c      # seamless overworld region portal graph
+    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/world_collision.c  # seamless overworld portal seam collision patcher
+    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/world_portal.c     # seamless overworld portal handoff & GPU sync bridge
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/map_blocks.c  # map blocks built from parts of the game's own (#70)
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/mod_text.c           # the port's text path: the sink that shows a queued message
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/mod_script.c         # the script command hooks: the field VM and the battle effect VM
@@ -1192,6 +1195,7 @@ target_include_directories(eidos PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/engine/g3d
     ${CMAKE_CURRENT_SOURCE_DIR}/engine/frame
     ${CMAKE_CURRENT_SOURCE_DIR}/engine/audio
+    ${CMAKE_CURRENT_SOURCE_DIR}/engine/world
 )
 
 # engine/audio is the only part of the engine that needs libm (pow for the

@@ -78,6 +78,8 @@ set(EIDOS_WORLD_SOURCES
     ${_world}/bmap_gimmick.c        # the gym puzzles' models
     ${_world}/bmap_grass.c          # the hand-made tall grass
     ${_world}/bmap_leaf.c
+    ${_world}/subchunk.c            # 2x2 sub-chunk decomposition & LRU cache
+    ${_world}/seamless_world.c      # multi-region GPU sub-chunk world streamer
     ${_world}/map/anim.c
     ${_world}/map/area.c
     ${_world}/map/chunk.c

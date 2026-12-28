@@ -36,6 +36,7 @@
 
 #include "port.h"
 #include "types.h"
+#include "world_graph.h"
 
 #define WEAK __attribute__((weak))
 
@@ -75,7 +76,22 @@ extern int   ov010_FLDMMDL_HeaderIsEventIdNone(const void *header) WEAK;
 extern u32   ov010_FLDMMDL_CheckEventFlagBit(void *eventWork, int flag) WEAK;
 extern short ov010_FLDMMDL_GetGridNowX(void *mmdl) WEAK;
 extern short ov010_FLDMMDL_GetGridNowZ(void *mmdl) WEAK;
+extern void  ov010_FLDMMDL_SetGridNowX(void *mmdl, short x) WEAK;
+extern void  ov010_FLDMMDL_SetGridNowY(void *mmdl, int y) WEAK;
+extern void  ov010_FLDMMDL_SetGridNowZ(void *mmdl, int z) WEAK;
+extern int   ov010_FLDMMDL_GetGridOldX(void *mmdl) WEAK;
+extern int   ov010_FLDMMDL_GetGridOldZ(void *mmdl) WEAK;
+extern void  ov010_FLDMMDL_SetGridOldX(void *mmdl, short x) WEAK;
+extern void  ov010_FLDMMDL_SetGridOldY(void *mmdl, short y) WEAK;
+extern void  ov010_FLDMMDL_SetGridOldZ(void *mmdl, short z) WEAK;
+extern int   ov010_FLDMMDL_GetGridInitX(void *mmdl) WEAK;
+extern int   ov010_FLDMMDL_GetGridInitZ(void *mmdl) WEAK;
+extern void  ov010_FLDMMDL_SetGridInitX(void *mmdl, short x) WEAK;
+extern void  ov010_FLDMMDL_SetGridInitY(void *mmdl, short y) WEAK;
+extern void  ov010_FLDMMDL_SetGridInitZ(void *mmdl, short z) WEAK;
 extern void  ov010_FLDMMDL_GetPos(const void *mmdl, Vec *out) WEAK;
+extern void  ov010_FLDMMDL_SetPos(void *mmdl, const Vec *pos) WEAK;
+extern u32   ZONEDATA_GetMatrixId(u32 zone) WEAK;
 extern void *ov021_FIELDMAP_GetMmdlSys(void *fieldMap) WEAK;
 extern u16   ov021_FIELDMAP_GetZoneId(void *fieldMap) WEAK;
 extern int   ov021_FIELDMAP_IsReady(void *fieldMap) WEAK;
@@ -352,6 +368,104 @@ static void add_zone(int zone, int px, int pz, void *matrix, void *eventWork, in
     }
 }
 
+static void add_zone_offset(int zone, int px, int pz, int off_tx, int off_y_fx, int off_tz,
+                            void *eventWork, int *room)
+{
+    const u8 *h;
+    int n, i;
+
+    h = zone_people(zone, &n);
+    for (i = 0; h != NULL && i < n && *room > 0; i++, h += HEADER_SIZE) {
+        const int orig_x = (int)rd16(h + 0x1C), orig_z = (int)rd16(h + 0x1E);
+        const int x = orig_x + off_tx, z = orig_z + off_tz;
+        u8 adj[HEADER_SIZE];
+        int y;
+        void *m;
+
+        if (!grid_placed(h) || !near(x, z, px, pz, ADD_X, ADD_Z) || copy_of(zone, (int)rd16(h)) != NULL
+            || !there(h, eventWork)) {
+            continue;
+        }
+        memcpy(adj, h, HEADER_SIZE);
+        adj[0x1C] = (u8)((unsigned)x & 0xFFu);
+        adj[0x1D] = (u8)(((unsigned)x >> 8) & 0xFFu);
+        adj[0x1E] = (u8)((unsigned)z & 0xFFu);
+        adj[0x1F] = (u8)(((unsigned)z >> 8) & 0xFFu);
+        memcpy(&y, adj + 0x20, sizeof y);
+        y += off_y_fx;
+        memcpy(adj + 0x20, &y, sizeof y);
+
+        m = ov010_FLDMMDL_AddMmdlCore(g_sys, adj, zone, eventWork);
+        if (m == NULL) {
+            return;
+        }
+        /* Cross-matrix AddMmdlCore queries the active zone's G3dMapper for
+         * ground height, which returns 0 outside the active matrix. Force the
+         * NPC's true header Y (+ region offset_y) so elevated maps (e.g.
+         * Nimbasa City / Ferris Wheel at y=16) never sink NPCs underground. */
+        if (ov010_FLDMMDL_GetPos != NULL && ov010_FLDMMDL_SetPos != NULL) {
+            Vec p;
+            int gy = (y >> 4) / 4096;
+            ov010_FLDMMDL_GetPos(m, &p);
+            p.y = y;
+            ov010_FLDMMDL_SetPos(m, &p);
+            if (ov010_FLDMMDL_SetGridNowY != NULL) ov010_FLDMMDL_SetGridNowY(m, gy);
+            if (ov010_FLDMMDL_SetGridOldY != NULL) ov010_FLDMMDL_SetGridOldY(m, (short)gy);
+            if (ov010_FLDMMDL_SetGridInitY != NULL) ov010_FLDMMDL_SetGridInitY(m, (short)gy);
+        }
+        if (make_copy(m, zone, h) == NULL) {
+            ov010_FLDMMDL_DeleteMmdl(m);
+            return;
+        }
+        (*room)--;
+        trace("seamless copy of zone %d's person %d at %d,%d", zone, (int)rd16(h), x, z);
+    }
+}
+
+void eidos_zone_people_shift_all(void *sys, int dx_tiles, int dy_fx, int dz_tiles)
+{
+    void *me, *m;
+    u32 iter = 0;
+    const int dx_fx = dx_tiles << 16;
+    const int dz_fx = dz_tiles << 16;
+
+    if (sys == NULL || ov010_FLDMMDL_SysSearchUseMmdl == NULL || ov010_FLDMMDL_SysSearchPlayer == NULL) {
+        return;
+    }
+    me = ov010_FLDMMDL_SysSearchPlayer(sys);
+    while (ov010_FLDMMDL_SysSearchUseMmdl(sys, &m, &iter) == 1) {
+        Vec p;
+        if (m == me) {
+            continue;
+        }
+        if (ov010_FLDMMDL_GetPos != NULL && ov010_FLDMMDL_SetPos != NULL) {
+            ov010_FLDMMDL_GetPos(m, &p);
+            p.x += dx_fx;
+            p.y += dy_fx;
+            p.z += dz_fx;
+            ov010_FLDMMDL_SetPos(m, &p);
+        }
+        if (ov010_FLDMMDL_GetGridNowX != NULL && ov010_FLDMMDL_SetGridNowX != NULL) {
+            ov010_FLDMMDL_SetGridNowX(m, (short)(ov010_FLDMMDL_GetGridNowX(m) + dx_tiles));
+        }
+        if (ov010_FLDMMDL_GetGridNowZ != NULL && ov010_FLDMMDL_SetGridNowZ != NULL) {
+            ov010_FLDMMDL_SetGridNowZ(m, (int)ov010_FLDMMDL_GetGridNowZ(m) + dz_tiles);
+        }
+        if (ov010_FLDMMDL_GetGridOldX != NULL && ov010_FLDMMDL_SetGridOldX != NULL) {
+            ov010_FLDMMDL_SetGridOldX(m, (short)(ov010_FLDMMDL_GetGridOldX(m) + dx_tiles));
+        }
+        if (ov010_FLDMMDL_GetGridOldZ != NULL && ov010_FLDMMDL_SetGridOldZ != NULL) {
+            ov010_FLDMMDL_SetGridOldZ(m, (short)(ov010_FLDMMDL_GetGridOldZ(m) + dz_tiles));
+        }
+        if (ov010_FLDMMDL_GetGridInitX != NULL && ov010_FLDMMDL_SetGridInitX != NULL) {
+            ov010_FLDMMDL_SetGridInitX(m, (short)(ov010_FLDMMDL_GetGridInitX(m) + dx_tiles));
+        }
+        if (ov010_FLDMMDL_GetGridInitZ != NULL && ov010_FLDMMDL_SetGridInitZ != NULL) {
+            ov010_FLDMMDL_SetGridInitZ(m, (short)(ov010_FLDMMDL_GetGridInitZ(m) + dz_tiles));
+        }
+    }
+}
+
 /* stubs/ov/patch_ov021_fieldmap.c: after each step of the field. */
 extern void eidos_field_player_was(int *x, int *z) __attribute__((weak));     /* sdk/field_time.c */
 
@@ -458,6 +572,22 @@ void eidos_zone_people_field(void *gameSystem, void *fieldMap)
     for (i = 0; i < nz && room > 0; i++) {
         add_zone(zones[i], px, pz, matrix, eventWork, &room);
     }
+
+    /* Cross-matrix seamless world neighbors (e.g. Driftveil City <-> Drawbridge <-> Route 5). */
+    if (room > 0 && world_graph_enabled() && world_graph_zone_is_seamless((u16)zone)) {
+        WorldRegionPlacement regs[WORLD_MAX_VISIBLE_REGIONS];
+        u16 mat_id = ZONEDATA_GetMatrixId != NULL ? (u16)ZONEDATA_GetMatrixId((u32)zone) : 0u;
+        int n_regs = world_graph_resolve_regions((u16)zone, mat_id,
+                                                 (float)(px * 16 + 8), (float)(pz * 16 + 8),
+                                                 regs, WORLD_MAX_VISIBLE_REGIONS);
+        int r;
+        for (r = 1; r < n_regs && room > 0; r++) {
+            int off_tx = (int)(regs[r].offset_x >= 0.0f ? (regs[r].offset_x / 16.0f + 0.5f) : (regs[r].offset_x / 16.0f - 0.5f));
+            int off_tz = (int)(regs[r].offset_z >= 0.0f ? (regs[r].offset_z / 16.0f + 0.5f) : (regs[r].offset_z / 16.0f - 0.5f));
+            int off_y_fx = (int)(regs[r].offset_y >= 0.0f ? (regs[r].offset_y * 4096.0f + 0.5f) : (regs[r].offset_y * 4096.0f - 0.5f));
+            add_zone_offset((int)regs[r].zone_id, px, pz, off_tx, off_y_fx, off_tz, eventWork, &room);
+        }
+    }
 }
 
 /* ---- the zone line ------------------------------------------------------------ */
@@ -526,6 +656,18 @@ int eidos_zone_people_arrive(void *sys, const void *headers, int zone, int count
         }
         if (m != NULL && ov010_FLDMMDL_GetObjCode(m) == ov010_FLDMMDL_GetEventWorkObjCode(eventWork, rd16(h + 2))
             && c->event_id == rd16(h + 0x0A) && c->sx == rd16(h + 0x1C) && c->sz == rd16(h + 0x1E)) {
+            if (ov010_FLDMMDL_GetPos != NULL && ov010_FLDMMDL_SetPos != NULL) {
+                Vec p;
+                int hy, gy;
+                memcpy(&hy, h + 0x20, sizeof hy);
+                gy = (hy >> 4) / 4096;
+                ov010_FLDMMDL_GetPos(m, &p);
+                p.y = hy;
+                ov010_FLDMMDL_SetPos(m, &p);
+                if (ov010_FLDMMDL_SetGridNowY != NULL) ov010_FLDMMDL_SetGridNowY(m, gy);
+                if (ov010_FLDMMDL_SetGridOldY != NULL) ov010_FLDMMDL_SetGridOldY(m, (short)gy);
+                if (ov010_FLDMMDL_SetGridInitY != NULL) ov010_FLDMMDL_SetGridInitY(m, (short)gy);
+            }
             (void)give_back(c);
             trace("zone %d's person %d goes on", zone, (int)rd16(h), 0, 0);
             continue;

@@ -1,5 +1,5 @@
 /*
- * patches: src/game/ov021/field_event_check.c FIELD_EVENT_CHECK_FindPartyMemberWithMove FIELDMAP_GetHeapSizeForMapType
+ * patches: src/game/ov021/field_event_check.c FIELD_EVENT_CHECK_FindPartyMemberWithMove FIELDMAP_GetHeapSizeForMapType FIELD_EVENT_CHECK_StartConnectEvent
  *
  * FIELDMAP_GetHeapSizeForMapType: the field heap's size for the zone's map
  * type, from the map type table as the game reads it, plus the room of the
@@ -20,6 +20,12 @@
  *   POKE_TOOL_GetPartyValue  0x02017E1C  thumb
  *   FIELDMAP_GetMapType  0x02189B28  thumb  ov021
  *   sMapTypeTable  0x021D3700  data  a4
+ *   FIELDMAP_GetZoneId  0x02188C9C  thumb  ov021
+ *   EVENTDATA_SYSTEM_GetConnectData  0x021625CC  thumb  ov010
+ *   EVENTDATA_SYSTEM_GetConnectGridExitOffset  0x021626A8  thumb  ov010
+ *   EVENTDATA_SYSTEM_GetConnectExitType  0x021626E8  thumb  ov010
+ *   EVENT_MAPCHANGE_CreateExitWarpEventNoEntranceUpdate  0x02185410  thumb  ov020
+ *   EVENT_MAPCHANGE_CreateExitWarpEvent  0x02185360  thumb  ov020
  */
 
 typedef unsigned int u32;
@@ -83,4 +89,56 @@ int FIELDMAP_GetHeapSizeForMapType(int zoneId)
 
     return (int)(e->extra + eidos_map_edges_heap(e->typeParam[2] & 0xFFFFu, e->typeParam[2] >> 16, e->typeParam[3],
                                                  e->typeParamTail[0], (unsigned)zoneId));
+}
+
+typedef unsigned short u16;
+typedef unsigned char u8;
+struct GameEvent;
+typedef struct ConnectVecFx32 {
+    int x, y, z;
+} ConnectVecFx32;
+
+typedef struct ConnectEventInput {
+    u16 heapId;
+    u16 heapIdPad;
+    void *gameSystem;
+    void *gameData;
+    void *eventData;
+} ConnectEventInput;
+
+extern u32   FIELDMAP_GetZoneId(void *fieldMap);
+extern void *EVENTDATA_SYSTEM_GetConnectData(void *eventData, u16 connectId);
+extern int   EVENTDATA_SYSTEM_GetConnectGridExitOffset(void *connect, ConnectVecFx32 *pos);
+extern u8    EVENTDATA_SYSTEM_GetConnectExitType(void *connect);
+extern struct GameEvent *EVENT_MAPCHANGE_CreateExitWarpEventNoEntranceUpdate(void *gameSystem, void *fieldMap, void *connect, int exitOffset);
+extern struct GameEvent *EVENT_MAPCHANGE_CreateExitWarpEvent(void *gameSystem, void *fieldMap, void *connect, int exitOffset);
+/* sdk/world_portal.c */
+extern int world_portal_should_intercept(u16 src_zone, u16 connect_id);
+extern int world_portal_try_cross(void *field_map, u16 src_zone, u16 connect_id,
+                                  int *player_x_fx, int *player_y_fx, int *player_z_fx);
+
+struct GameEvent *FIELD_EVENT_CHECK_StartConnectEvent(ConnectEventInput *input, void *fieldMap, int connectId, ConnectVecFx32 *pos)
+{
+    void *connect;
+    int exitOffset;
+
+    if (pos != 0) {
+        u16 zoneId = (u16)FIELDMAP_GetZoneId(fieldMap);
+        if (world_portal_should_intercept(zoneId, (u16)connectId)) {
+            /* Seamless world portals do not warp on connect touch; the player
+             * walks linearly across the seam and rebases with 0px displacement
+             * via world_portal_check_step_rebase(). */
+            return 0;
+        }
+    }
+
+    connect = EVENTDATA_SYSTEM_GetConnectData(input->eventData, (u16)connectId);
+    if (pos != 0)
+        exitOffset = EVENTDATA_SYSTEM_GetConnectGridExitOffset(connect, pos);
+    else
+        exitOffset = 0;
+    if (EVENTDATA_SYSTEM_GetConnectExitType(connect) == 6)
+        return EVENT_MAPCHANGE_CreateExitWarpEventNoEntranceUpdate(input->gameSystem, fieldMap, connect, exitOffset);
+    else
+        return EVENT_MAPCHANGE_CreateExitWarpEvent(input->gameSystem, fieldMap, connect, exitOffset);
 }

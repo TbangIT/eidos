@@ -145,6 +145,9 @@ typedef void (*DrawFunc)(struct FieldMap *fieldMap);
 extern DrawFunc sDrawStartFuncs[];
 extern DrawFunc sDrawEndFuncs[];
 
+/* sdk/world_portal.c */
+extern int world_portal_sync_gpu_world(void *field_map);
+
 /* sdk/field_time.c */
 extern int eidos_field_draw_start(void *fieldMap, int normal);
 extern int eidos_field_draw_end(void *fieldMap);
@@ -256,7 +259,9 @@ void FIELDMAP_Draw3dNormal(struct FieldMap *fieldMap)
         FIELD_MSGBG_DrawTalkSys(FM(FM_MSGBG));
     }
     eidos_sun_tag(TAG_MAP);
-    FIELD_G3D_MAPPER_Draw(FM(FM_MAPPER), FM(FM_CAMERA), 1);
+    if (!world_portal_sync_gpu_world(fieldMap)) {
+        FIELD_G3D_MAPPER_Draw(FM(FM_MAPPER), FM(FM_CAMERA), 1);
+    }
     eidos_sun_tag(TAG_NONE);
     FIELDSKILL_MAPEFF_Apply(FM(FM_MAPEFF));
     savedProj = g_DefaultProjectionMtx;

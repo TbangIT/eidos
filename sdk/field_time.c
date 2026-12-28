@@ -324,6 +324,16 @@ void eidos_field_camera_cut(void)
     m.cut = 1;
 }
 
+static void moves_forget(void);
+
+/* Seamless coordinate rebase: forget all saved 60fps interpolation history for
+ * player, NPCs, rides, and camera so nobody blinks off-screen for 1 frame. */
+void eidos_field_moves_forget(void)
+{
+    moves_forget();
+    m.cut = 1;
+}
+
 static void moves_forget(void)
 {
     Person *people = m.people;

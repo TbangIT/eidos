@@ -61,6 +61,8 @@ extern int eidos_field_transition(void);
 extern void eidos_scene_field(void *gameSystem, void *fieldMap);        /* sdk/scene_walks.c */
 extern void eidos_zone_people_field(void *gameSystem, void *fieldMap);  /* sdk/zone_people.c */
 extern void eidos_map_edges_camera(void *fieldMap);                    /* sdk/map_edges.c */
+extern int  world_portal_check_step_rebase(void *fieldMap);             /* sdk/world_portal.c */
+extern void seamless_world_clear_pending(void);                         /* engine/world/seamless_world.c */
 extern int eidos_zone_people_arrive(void *sys, const void *headers, int zone, int count, void *eventWork);
 extern unsigned short EVENTDATA_SYSTEM_GetNpcCount(void *eventData);
 extern struct MmdlHeader *EVENTDATA_SYSTEM_GetNpcHeaders(void *eventData);
@@ -123,7 +125,11 @@ int FIELDMAP_ProcMain(struct GfProc *proc, int *seq, struct GameSystem *gameSyst
     (void)proc;
     (void)seq;
     for (;;) {
+        if (fieldMap != 0 && FIELDMAP_IsReady(fieldMap) != 0) {
+            (void)world_portal_check_step_rebase(fieldMap);
+        }
         if (FIELDMAP_Main(gameSystem, fieldMap) == 1) {
+            seamless_world_clear_pending();
             eidos_map_edges_camera(0);      /* (the field ends: a battle's view is not stopped) */
             return 1;
         }

@@ -2761,11 +2761,7 @@ class Link:
 
     def _finish_stubs(self):
         """Every known function of a compiled overlay that nothing defines is a
-        stub; and every trampoline's target in a compiled overlay exists."""
-        for name, addr in self.tramps.items():
-            for w in self.al.windows(addr):
-                if w in self.state:
-                    self.own_code(self.state[w], addr)
+        stub."""
         for st in self.state.values():
             for a in sorted(st.known):
                 if st.ov.owns(a) and a not in st.at:
@@ -3406,9 +3402,6 @@ def write_dispatch(link, path, set_name):
                 continue
             st = link.state[c]
             if sym is None:
-                body.append("    if (ov == %d) {" % c)
-                body.append("        bw_ovl_stub(%du, %s);" % (c, key))
-                body.append("    }")
                 continue
             if forward and s is not None and s != sig and _word_call(sig) and _word_call(s):
                 # Another function at the same address in this overlay
@@ -3451,8 +3444,8 @@ def write_dispatch(link, path, set_name):
             else:
                 body += leave("%s(%s)" % (sym, cargs), 8)
             body.append("    }")
-        body.append("    bw_ovl_dispatch_fail(%s, %s, ov, ov < 0 ? BW_OVL_WHY_NONE "
-                    ": BW_OVL_WHY_NOT_COMPILED);" % (key, c_str(name)))
+        body.append("    bw_ovl_dispatch_miss(%s, %s, ov);"
+                    % (key, c_str(name)))
         for k in range(len(params)):
             body.append("    (void)a%d;" % k)
         if decl is None and not ev:

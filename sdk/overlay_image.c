@@ -790,6 +790,15 @@ void bw_ovl_dispatch_fail(u32 addr, const char *name, int resident, int why)
     bw_panic("overlay trampoline", addr, text);
 }
 
+void bw_ovl_dispatch_miss(u32 addr, const char *name, int resident)
+{
+    if (resident >= 0 && bw_ovl_image((u32)resident) != NULL) {
+        bw_ovl_stub((u32)resident, addr);
+    }
+    bw_ovl_dispatch_fail(addr, name, resident,
+                         resident < 0 ? BW_OVL_WHY_NONE : BW_OVL_WHY_NOT_COMPILED);
+}
+
 void bw_mwcc_clear(void *dst, unsigned int size)
 {
     memset(dst, 0, size);

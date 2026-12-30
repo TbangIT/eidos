@@ -141,6 +141,7 @@ enum {
 void bw_ovl_stub(u32 id, u32 addr);
 void bw_ovl_arm9_stub(u32 addr, const char *name);
 void bw_ovl_dispatch_fail(u32 addr, const char *name, int resident, int why);
+void bw_ovl_dispatch_miss(u32 addr, const char *name, int resident);
 
 /* mwcc's builtins, for the matched files that call them undeclared. */
 void  bw_mwcc_clear(void *dst, unsigned int size);

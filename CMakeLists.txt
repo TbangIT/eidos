@@ -3573,12 +3573,16 @@ set(_eidos_ovls "${EIDOS_OVERLAYS}")
 if(_eidos_ovls STREQUAL "" AND EIDOS_BOOT)
     set(_eidos_ovls TITLE)
 endif()
+option(EIDOS_BOOT_ALL_GAME
+       "Link every matched ARM9 game file into eidos_boot, not only NitroMain's call closure" ON)
 set(EIDOS_OVERLAY_SEEDS)
 set(EIDOS_OVERLAY_SHIMS)
 if(EIDOS_BOOT AND NOT _eidos_ovls STREQUAL "")
-    eidos_overlays_seeds(EIDOS_OVERLAY_SEEDS
-        OVERLAYS ${_eidos_ovls}
-        LINK_SOURCES ${BW_OVL_LIBRARY_SOURCES})
+    if(NOT EIDOS_BOOT_ALL_GAME)
+        eidos_overlays_seeds(EIDOS_OVERLAY_SEEDS
+            OVERLAYS ${_eidos_ovls}
+            LINK_SOURCES ${BW_OVL_LIBRARY_SOURCES})
+    endif()
     set(EIDOS_OVERLAY_SHIMS
         ${CMAKE_BINARY_DIR}/ovl/boot/ovl_dispatch.c
         ${CMAKE_BINARY_DIR}/ovl/boot/ovl_arm9_stubs.c)
